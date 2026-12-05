@@ -6,8 +6,12 @@ most 10 eligible game ids (visits < 25,000) most likely to pass 100,000
 visits within the 30 days after the snapshot.
 
 Modes (the grader uses file mode; stdin mode is kept for local checks):
-  * file mode:  reads every /input/<id>.in, writes /output/<id>.out
-    (INPUT_DIR / OUTPUT_DIR env vars override the directories).
+  * file mode:  reads every <input-dir>/<id>.in, writes
+    <output-dir>/<id>.out. The input/output directories come from the
+    harness mount variables MAKEFUN_INPUT_DIR / MAKEFUN_OUTPUT_DIR
+    (in a container those are /input and /output; the process driver
+    passes host paths through the same variables), falling back to
+    /input and /output, then to INPUT_DIR / OUTPUT_DIR.
   * stdin mode: reads one snapshot JSON from stdin, prints
     {"ranked": [...]} to stdout.
   * file-arg mode: main.py <input.json> [output.json].
@@ -233,8 +237,16 @@ def main(argv):
         else:
             sys.stdout.write(text + "\n")
         return 0
-    input_dir = os.environ.get("INPUT_DIR", "/input")
-    output_dir = os.environ.get("OUTPUT_DIR", "/output")
+    input_dir = (
+        os.environ.get("MAKEFUN_INPUT_DIR")
+        or os.environ.get("INPUT_DIR")
+        or "/input"
+    )
+    output_dir = (
+        os.environ.get("MAKEFUN_OUTPUT_DIR")
+        or os.environ.get("OUTPUT_DIR")
+        or "/output"
+    )
     if os.path.isdir(input_dir) and glob.glob(os.path.join(input_dir, "*.in")):
         run_file_mode(input_dir, output_dir)
         return 0
