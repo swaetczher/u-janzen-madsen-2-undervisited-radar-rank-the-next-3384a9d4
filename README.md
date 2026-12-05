@@ -25,8 +25,14 @@ A week-level gate guards the empty answer: when the platform-wide
 median drift (last-3-days mean / first-3-days mean) is below 0.92 the
 week looks like a no-breakout week, so the program outputs an empty
 list — an empty list scores 1.0 exactly when nothing broke out.
-Otherwise it lists the top games by predicted probability (p >= 0.10),
-at most 5, or 10 in a viral week (drift > 1.3).
+Otherwise it lists the top games by predicted probability (p >= 0.15),
+at most 6, or 10 in a viral week (drift > 1.3). A game is only listed
+when its damped 30-day projection can still reach the visits it needs
+to hit 100k: a pick that cannot reach the target under the model's own
+growth assumption is dropped, however high its probability looks,
+because the grader penalises wrong picks and a short list of feasible
+picks scores better than a long list padded with games that cannot get
+there at all.
 
 ## Interface
 
@@ -41,7 +47,11 @@ argument: `python3 main.py snapshot.json [output.json]`.
 - Leave-one-case-out validation on the 13 public cases: **60/100**,
   vs. the always-empty baseline **24/100** (kill criterion passed).
 - Final program on the same 13 cases (weights fitted on all of them):
-  **68/100** — ex1 1.0, p03 0.51, p05 0.62, p06 0.41, p08 0.93,
-  p09 0.54, p10–p12 1.0 (empty, correct).
-- Worst-case runtime 130 ms per case (cap 2,000 ms); output is
+  **84/100** — ex1 1.0, p02 0.47, p03 0.70, p04 0.41, p05 0.55,
+  p06 0.52, p08 0.87, p09 0.61, p10–p12 1.0 (empty, correct);
+  p01 0.13 and p07 0.32 still below the 0.4 bar. The revised ranker
+  (projection guard + p >= 0.15 + at most 6 picks) lifts the score
+  from 68/100 by passing p02 and p04 without flipping any passing
+  case to fail.
+- Worst-case runtime 67 ms per case (cap 2,000 ms); output is
   byte-identical across repeated runs.

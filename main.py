@@ -31,8 +31,14 @@ below 0.92 the week is a no-breakout week, so the program outputs an
 empty list (an empty list scores 1.0 exactly when nothing broke out,
 and 0 otherwise, so it is only used when the platform looks dead).
 Otherwise it lists the top games by predicted breakout probability
-(p >= 0.10), at most 5, or 10 in a viral week (platform median > 1.3,
+(p >= 0.15), at most 6, or 10 in a viral week (platform median > 1.3,
 where more than 10 games can break out and a longer list is free).
+A game is only listed when its damped 30-day projection can still
+reach the visits it needs to hit 100k: a pick that cannot reach the
+target under the model's own growth assumption is dropped, however
+high its probability looks, because the grader penalises wrong picks
+and a short list of feasible picks scores better than a long list
+padded with games that cannot get there at all.
 
 Stdlib only, deterministic (ties break by game id), no network, no
 randomness. Runtime is a few milliseconds per snapshot.
@@ -101,11 +107,17 @@ STDEVS = [
     0.6026192595901732,
 ]
 
-PROB_THRESHOLD = 0.10
+PROB_THRESHOLD = 0.15
 WEEK_GATE = 0.92
 VIRAL_WEEK = 1.3
-MAX_PICKS = 5
+MAX_PICKS = 6
 MAX_PICKS_VIRAL = 10
+# Index of the projected-30-day-visits feature in `features()` output:
+# log(projected 30-day visits / visits still needed to reach 100k).
+# A game scoring below 0 here cannot reach 100k even if its recent
+# pace keeps growing at the damped rate, so it can never break out
+# under the model's own growth assumption.
+PROJECTION_FEATURE = 10
 
 
 def _log_slope(values):
@@ -158,9 +170,8 @@ def features(game):
     ]
 
 
-def breakout_probability(game):
-    """Logistic-regression P(breakout) for one eligible game."""
-    feats = features(game)
+def probability_from_features(feats):
+    """Logistic P(breakout) from an already-computed feature vector."""
     z = BIAS
     for w, f, mu, sd in zip(WEIGHTS, feats, MEANS, STDEVS):
         z += w * (f - mu) / sd
@@ -168,6 +179,11 @@ def breakout_probability(game):
         return 1.0 / (1.0 + math.exp(-z)) if z < 30 else 1.0
     ez = math.exp(z)
     return ez / (1.0 + ez) if z > -30 else 0.0
+
+
+def breakout_probability(game):
+    """Logistic-regression P(breakout) for one eligible game."""
+    return probability_from_features(features(game))
 
 
 def week_drift(games):
@@ -203,7 +219,18 @@ def rank_snapshot(snapshot):
         gid = game.get("id")
         if not isinstance(gid, str):
             continue
-        scored.append((breakout_probability(game), gid))
+        feats = features(game)
+        # Projection guard: a game whose damped 30-day projection cannot
+        # reach the visits still needed can never break out under the
+        # model's own growth assumption, so it never earns a slot no
+        # matter how high its probability looks. Dropping such picks
+        # also keeps them from diluting the ranking (the grader rewards
+        # correct picks more the higher they sit and penalises wrong
+        # ones, so a short list of feasible picks beats a long list
+        # padded with games that cannot reach 100k at all).
+        if feats[PROJECTION_FEATURE] < 0.0:
+            continue
+        scored.append((probability_from_features(feats), gid))
     # Highest probability first; id breaks ties so output is stable.
     scored.sort(key=lambda item: (-item[0], item[1]))
     limit = MAX_PICKS_VIRAL if drift > VIRAL_WEEK else MAX_PICKS
